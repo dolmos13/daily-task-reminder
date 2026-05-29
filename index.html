@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Daily Task Reminder – David Olmos</title>
+
+  <!-- Firebase SDKs -->
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', sans-serif; background: #f0f4f8; color: #1a1a2e; padding: 20px; }
+
+    /* ── LOGIN OVERLAY ── */
+    .login-overlay {
+      position: fixed; inset: 0;
+      background: linear-gradient(135deg, #1a3a5c, #0d6efd);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 9999;
+    }
+    .login-card {
+      background: white; border-radius: 20px; padding: 40px;
+      text-align: center; width: 360px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+    }
+    .login-logo { font-size: 3rem; margin-bottom: 16px; }
+    .login-card h2 { font-size: 1.4rem; color: #1a3a5c; margin-bottom: 8px; }
+    .login-card p  { color: #888; font-size: 0.9rem; margin-bottom: 24px; }
+    .login-card select {
+      width: 100%; padding: 12px 16px;
+      border: 2px solid #dee2e6; border-radius: 10px;
+      font-size: 1rem; margin-bottom: 16px; outline: none; cursor: pointer;
+    }
+    .login-card select:focus { border-color: #0d6efd; }
+    .login-btn {
+      width: 100%; padding: 12px;
+      background: linear-gradient(135deg, #1a3a5c, #0d6efd);
+      color: white; border: none; border-radius: 10px;
+      font-size: 1rem; font-weight: 700; cursor: pointer; transition: opacity 0.2s;
+    }
+    .login-btn:hover { opacity: 0.9; }
+
+    /* ── ONLINE BAR ── */
+    .online-bar {
+      padding: 10px 30px; background: #f0fff4;
+      border-bottom: 1px solid #c3e6cb;
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    }
+    .online-bar-label { font-size: 0.8rem; font-weight: 700; color: #155724; }
+    .online-avatar {
+      width: 28px; height: 28px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 0.72rem; font-weight: 700; color: white;
+      cursor: default;
+    }
+    .online-dot {
+      width: 8px; height: 8px; background: #28a745;
+      border-radius: 50%; display: inline-block; margin-right: 4px;
+      animation: pulse 1.5s infinite;
+    }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+    .last-updated {
+      font-size: 0.75rem; color: #888;
+      padding: 6px 30px; background: #fff; border-bottom: 1px solid #eee;
+    }
+
+    /* ── CONFIG NOTICE ── */
+    .config-notice {
+      background: #fff3cd; border: 1px solid #ffc107;
+      border-radius: 8px; padding: 12px 16px; margin: 16px 30px;
+      font-size: 0.85rem; color: #856404; display: none;
+    }
+    .config-notice.show { display: block; }
+
+    /* ── CONTAINER ── */
+    .container {
+      max-width: 1000px; margin: auto; background: white;
+      border-radius: 16px; box-shadow: 0 8px 30px rgba(0,0,0,0.1); overflow: hidden;
+    }
+
+    /* ── HEADER ── */
+    .header {
+      background: linear-gradient(135deg, #1a3a5c, #0d6efd);
+      color: white; padding: 30px; text-align: center;
+    }
+    .header h1 { font-size: 1.8rem; margin-bottom: 5px; }
+    .header p  { opacity: 0.85; font-size: 0.95rem; }
+    .current-user-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: rgba(255,255,255,0.2); padding: 4px 14px;
+      border-radius: 20px; font-size: 0.85rem; margin-top: 8px;
+    }
+
+    /* ── META ── */
+    .meta {
+      display: flex; gap: 16px; padding: 20px 30px;
+      background: #f8f9fa; border-bottom: 1px solid #dee2e6; flex-wrap: wrap;
+    }
+    .meta-group { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 200px; }
+    .meta-group label { font-weight: 600; font-size: 0.9rem; white-space: nowrap; }
+    .meta-group input, .meta-group select {
+      flex: 1; padding: 6px 10px;
+      border: 1px solid #ced4da; border-radius: 8px; font-size: 0.9rem;
+    }
+
+    /* ── PROGRESS ── */
+    .progress-section {
+      padding: 16px 30px; background: #e8f4fd; border-bottom: 1px solid #bee3f8;
+    }
+    .progress-label {
+      display: flex; justify-content: space-between;
+      font-size: 0.85rem; font-weight: 600; color: #1a3a5c; margin-bottom: 6px;
+    }
+    .progress-bar-bg { background: #c8e6fb; border-radius: 20px; height: 14px; overflow: hidden; }
+    .progress-bar-fill {
+      height: 100%; background: linear-gradient(90deg, #0d6efd, #00c4ff);
+      border-radius: 20px; width: 0%; transition: width 0.4s ease;
+    }
+
+    /* ── FILTER BAR ── */
+    .filter-bar {
+      padding: 16px 30px; background: #fff;
+      border-bottom: 1px solid #dee2e6;
+      display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+    }
+    .filter-bar label { font-weight: 700; font-size: 0.88rem; color: #1a3a5c; margin-right: 4px; }
+    .filter-chip {
+      padding: 5px 14px; border-radius: 20px; border: 2px solid #dee2e6;
+      background: #f8f9fa; font-size: 0.82rem; font-weight: 600;
+      cursor: pointer; transition: all 0.2s; color: #444;
+    }
+    .filter-chip:hover { border-color: #0d6efd; color: #0d6efd; }
+    .filter-chip.active { background: #0d6efd; border-color: #0d6efd; color: white; }
+
+    /* ── TEAM SECTION ── */
+    .team-section {
+      padding: 20px 30px; border-bottom: 1px solid #dee2e6; background: #fafbfc;
+    }
+    .team-section-title {
+      font-size: 1rem; font-weight: 700; color: #1a3a5c;
+      margin-bottom: 14px; display: flex; align-items: center; gap: 8px;
+    }
+    .team-cards { display: flex; gap: 10px; flex-wrap: wrap; }
+    .team-card {
+      background: white; border: 1px solid #dee2e6; border-radius: 12px;
+      padding: 12px 16px; min-width: 100px; text-align: center;
+      cursor: pointer; transition: all 0.2s; flex: 1; position: relative;
+    }
+    .team-card:hover { border-color: #0d6efd; box-shadow: 0 2px 10px rgba(13,110,253,0.12); }
+    .team-card.active { border-color: #0d6efd; background: #e8f0fe; }
+    .team-card .avatar {
+      width: 40px; height: 40px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.1rem; font-weight: 700; color: white;
+      margin: 0 auto 6px; position: relative;
+    }
+    .online-indicator {
+      position: absolute; bottom: 0; right: 0;
+      width: 11px; height: 11px; background: #28a745;
+      border-radius: 50%; border: 2px solid white;
+    }
+    .team-card .member-name  { font-size: 0.82rem; font-weight: 700; color: #1a3a5c; }
+    .team-card .member-tasks { font-size: 0.75rem; color: #888; margin-top: 2px; }
+    .team-card .member-done  { font-size: 0.75rem; color: #198754; font-weight: 600; }
+
+    /* ── STATS ── */
+    .stats-row {
+      display: flex; gap: 12px; padding: 20px 30px;
+      background: #f8f9fa; flex-wrap: wrap;
+    }
+    .stat-card {
+      flex: 1; min-width: 110px; background: white;
+      border: 1px solid #dee2e6; border-radius: 12px; padding: 14px; text-align: center;
+    }
+    .stat-card .stat-num   { font-size: 2rem; font-weight: 700; color: #0d6efd; }
+    .stat-card .stat-label { font-size: 0.78rem; color: #888; margin-top: 2px; }
+
+    /* ── SECTIONS ── */
+    .section { padding: 24px 30px; border-bottom: 1px solid #e9ecef; }
+    .section-title {
+      font-size: 1rem; font-weight: 700; color: #1a3a5c;
+      margin-bottom: 14px; display: flex; align-items: center; gap: 8px;
+    }
+    .section-title .icon { font-size: 1.2rem; }
+
+    /* ── TASK ROWS ── */
+    .task-row {
+      display: flex; align-items: center; gap: 8px;
+      background: #f8f9fa; border: 1px solid #dee2e6;
+      border-radius: 10px; padding: 10px 14px;
+      margin-bottom: 8px; transition: all 0.2s; flex-wrap: wrap;
+    }
+    .task-row:hover { border-color: #0d6efd; box-shadow: 0 2px 8px rgba(13,110,253,0.1); }
+    .task-row.completed { opacity: 0.5; background: #e9ecef; }
+    .task-row.completed .task-text { text-decoration: line-through; color: #999; }
+    .task-row.hidden { display: none; }
+    .task-row input[type="checkbox"] {
+      width: 18px; height: 18px; accent-color: #0d6efd; cursor: pointer; flex-shrink: 0;
+    }
+    .task-text {
+      flex: 2; min-width: 140px; border: none; background: transparent;
+      font-size: 0.9rem; outline: none; padding: 2px 4px;
+    }
+    .task-row select {
+      border: 1px solid #ced4da; border-radius: 6px;
+      padding: 4px 6px; font-size: 0.8rem; background: white; cursor: pointer;
+    }
+    .task-row input[type="time"] {
+      border: 1px solid #ced4da; border-radius: 6px;
+      padding: 4px 8px; font-size: 0.8rem; min-width: 90px;
+    }
+    .task-notes {
+      flex: 1; min-width: 100px; border: 1px solid #ced4da;
+      border-radius: 6px; padding: 4px 8px; font-size: 0.8rem;
+    }
+    .assignee-select {
+      border: 2px solid #dee2e6 !important; border-radius: 20px !important;
+      padding: 3px 10px !important; font-size: 0.78rem !important;
+      font-weight: 600 !important; cursor: pointer; min-width: 120px;
+    }
+    .delete-btn {
+      background: none; border: none; color: #dc3545; cursor: pointer;
+      font-size: 1rem; padding: 2px 6px; border-radius: 4px;
+      flex-shrink: 0; opacity: 0.6; transition: opacity 0.2s;
+    }
+    .delete-btn:hover { opacity: 1; background: #ffe0e0; }
+
+    /* ── ADD BUTTON ── */
+    .add-btn {
+      display: flex; align-items: center; gap: 6px; background: none;
+      border: 2px dashed #0d6efd; color: #0d6efd;
+      padding: 8px 16px; border-radius: 10px; cursor: pointer;
+      font-size: 0.88rem; font-weight: 600; margin-top: 6px; transition: all 0.2s;
+    }
+    .add-btn:hover { background: #e8f0fe; }
+
+    /* ── RECURRING ── */
+    .recurring-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(220px,1fr)); gap: 10px;
+    }
+    .recurring-item {
+      display: flex; align-items: center; gap: 10px; background: #f8f9fa;
+      border: 1px solid #dee2e6; border-radius: 10px; padding: 10px 14px; transition: all 0.2s;
+    }
+    .recurring-item:hover { border-color: #0d6efd; }
+    .recurring-item.checked { background: #e8f4fd; border-color: #0d6efd; }
+    .recurring-item input[type="checkbox"] { width:16px; height:16px; accent-color:#0d6efd; cursor:pointer; }
+    .recurring-item span { font-size: 0.88rem; }
+
+    /* ── BLOCKERS ── */
+    .blockers-textarea {
+      width: 100%; min-height: 80px; border: 1px solid #dee2e6;
+      border-radius: 10px; padding: 12px; font-size: 0.9rem;
+      font-family: inherit; resize: vertical; outline: none; transition: border-color 0.2s;
+    }
+    .blockers-textarea:focus { border-color: #0d6efd; }
+
+    /* ── WRAP UP ── */
+    .wrapup-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width:600px) { .wrapup-grid { grid-template-columns:1fr; } }
+    .wrapup-item label { display:block; font-size:0.85rem; font-weight:600; color:#555; margin-bottom:6px; }
+    .wrapup-item input, .wrapup-item textarea {
+      width: 100%; padding: 8px 12px; border: 1px solid #dee2e6;
+      border-radius: 8px; font-size: 0.88rem; font-family: inherit;
+      outline: none; transition: border-color 0.2s;
+    }
+    .wrapup-item input:focus, .wrapup-item textarea:focus { border-color: #0d6efd; }
+    .wrapup-item textarea { min-height: 70px; resize: vertical; }
+
+    /* ── FOOTER ── */
+    .footer {
+      padding: 20px 30px; display: flex; gap: 12px;
+      flex-wrap: wrap; justify-content: center; background: #f0f4f8;
+    }
+    .btn {
+      padding: 10px 22px; border-radius: 10px; border: none;
+      font-size: 0.9rem; font-weight: 600; cursor: pointer;
+      display: flex; align-items: center; gap: 6px; transition: all 0.2s;
+    }
+    .btn-primary   { background: #0d6efd; color: white; }
+    .btn-primary:hover   { background: #0b5ed7; }
+    .btn-success   { background: #198754; color: white; }
+    .btn-success:hover   { background: #157347; }
+    .btn-danger    { background: #dc3545; color: white; }
+    .btn-danger:hover    { background: #bb2d3b; }
+    .btn-secondary { background: #6c757d; color: white; }
+    .btn-secondary:hover { background: #5c636a; }
+    .btn-warning   { background: #ffc107; color: #1a1a2e; }
+    .btn-warning:hover   { background: #e0a800; }
+
+    /* ── TOAST ── */
+    .toast {
+      position: fixed; bottom: 30px; right: 30px; background: #1a3a5c;
+      color: white; padding: 12px 20px; border-radius: 10px;
+      font-size: 0.9rem; opacity: 0; transform: translateY(20px);
+      transition: all 0.3s; z-index: 9998;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    @media (max-width:700px) { .task-row{gap:6px;} .team-card{min-width:80px;} }
+    @media print {
+      .add-btn,.delete-btn,.footer,.btn,.filter-bar,.login-overlay,.online-bar { display:none !important; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ══ LOGIN OVERLAY ══════════════════════════════════════════════ -->
+<div id="loginOverlay" class="login-overlay">
+  <div class="login-card">
+    <div class="login-logo">📋</div>
+    <h2>Daily Task Reminder</h2>
+    <p>Select your name to get started</p>
+    <select id="userSelect">
+      <option value="">👤 Select your name...</option>
+      <option>David Olmos</option>
+      <option>Antonio</option>
+      <option>Trey</option>
+      <option>Nic</option>
+      <option>Tony S</option>
+      <option>Tony H</option>
+      <option>Daniel Johnson</option>
+      <option>Isabella Vittitoe</option>
+      <option>Orlando</option>
+    </select>
+    <button class="login-btn" onclick="login()">Enter →</button>
+  </div>
+</div>
+
+<!-- ══ MAIN APP ═══════════════════════════════════════════════════ -->
+<div id="mainApp" style="display:none">
+<div class="container">
+
+  <div class="header">
+    <h1>📋 Daily Task Reminder</h1>
+    <p>Stay focused. Stay productive.</p>
+    <div class="current-user-badge" id="currentUserBadge">👤 Loading...</div>
+  </div>
+
+  <!-- ONLINE BAR -->
+  <div class="online-bar">
+    <span class="online-dot"></span>
+    <span class="online-bar-label">Online Now:</span>
+    <div id="onlineUsers" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;"></div>
+  </div>
+
+  <!-- LAST UPDATED -->
+  <div class="last-updated" id="lastUpdated">Last updated: —</div>
+
+  <!-- CONFIG NOTICE (shown if Firebase not set up yet) -->
+  <div class="config-notice" id="configNotice">
+    ⚠️ <strong>Firebase not configured yet.</strong>
+    Running in offline mode — data is saved to this browser only.
+    Follow the setup instructions to enable real-time sync for the whole team.
+  </div>
+
+  <!-- META -->
+  <div class="meta">
+    <div class="meta-group">
+      <label>📅 Date:</label>
+      <input type="date" id="taskDate" onchange="changeDate()" />
+    </div>
+    <div class="meta-group">
+      <label>👤 Logged in as:</label>
+      <input type="text" id="loggedInUser" readonly
+             style="background:#e8f0fe;font-weight:600;color:#0d6efd;" />
+    </div>
+    <div class="meta-group">
+      <label>🏢 Team/Project:</label>
+      <input type="text" id="teamProject" placeholder="Enter team or project..."
+             oninput="scheduleSave()" />
+    </div>
+  </div>
+
+  <!-- PROGRESS -->
+  <div class="progress-section">
+    <div class="progress-label">
+      <span>📊 Daily Progress</span>
+      <span id="progressText">0 of 0 tasks completed</span>
+    </div>
+    <div class="progress-bar-bg">
+      <div class="progress-bar-fill" id="progressFill"></div>
+    </div>
+  </div>
+
+  <!-- FILTER BAR -->
+  <div class="filter-bar">
+    <label>🔍 Filter by Assignee:</label>
+    <button class="filter-chip active" data-member="all"               onclick="filterByMember('all')">All</button>
+    <button class="filter-chip" data-member="Unassigned"               onclick="filterByMember('Unassigned')">Unassigned</button>
+    <button class="filter-chip" data-member="David Olmos"              onclick="filterByMember('David Olmos')">David Olmos</button>
+    <button class="filter-chip" data-member="Antonio"                  onclick="filterByMember('Antonio')">Antonio</button>
+    <button class="filter-chip" data-member="Trey"                     onclick="filterByMember('Trey')">Trey</button>
+    <button class="filter-chip" data-member="Nic"                      onclick="filterByMember('Nic')">Nic</button>
+    <button class="filter-chip" data-member="Tony S"                   onclick="filterByMember('Tony S')">Tony S</button>
+    <button class="filter-chip" data-member="Tony H"                   onclick="filterByMember('Tony H')">Tony H</button>
+    <button class="filter-chip" data-member="Daniel Johnson"           onclick="filterByMember('Daniel Johnson')">Daniel Johnson</button>
+    <button class="filter-chip" data-member="Isabella Vittitoe"        onclick="filterByMember('Isabella Vittitoe')">Isabella Vittitoe</button>
+    <button class="filter-chip" data-member="Orlando"                  onclick="filterByMember('Orlando')">Orlando</button>
+  </div>
+
+  <!-- TEAM CARDS -->
+  <div class="team-section">
+    <div class="team-section-title">👥 Team Overview</div>
+    <div class="team-cards" id="teamCards"></div>
+  </div>
+
+  <!-- STATS -->
+  <div class="stats-row">
+    <div class="stat-card">
+      <div class="stat-num" id="statTotal">0</div>
+      <div class="stat-label">Total Tasks</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-num" id="statDone" style="color:#198754">0</div>
+      <div class="stat-label">Completed</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-num" id="statHigh" style="color:#dc3545">0</div>
+      <div class="stat-label">High Priority</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-num" id="statPending" style="color:#fd7e14">0</div>
+      <div class="stat-label">Pending</div>
+    </div>
+  </div>
+
+  <!-- MORNING PRIORITIES -->
+  <div class="section">
+    <div class="section-title"><span class="icon">🌅</span> Morning Priorities (Top 3)</div>
+    <div id="morningTasks"></div>
+    <button class="add-btn" onclick="addTask('morningTasks',true)">＋ Add Priority Task</button>
+  </div>
+
+  <!-- ADDITIONAL TASKS -->
+  <div class="section">
+    <div class="section-title"><span class="icon">📌</span> Additional Tasks</div>
+    <div id="additionalTasks"></div>
+    <button class="add-btn" onclick="addTask('additionalTasks',false)">＋ Add Task</button>
+  </div>
+
+  <!-- RECURRING -->
+  <div class="section">
+    <div class="section-title"><span class="icon">🔁</span> Recurring Reminders</div>
+    <div class="recurring-grid" id="recurringGrid"></div>
+  </div>
+
+  <!-- BLOCKERS -->
+  <div class="section">
+    <div class="section-title"><span class="icon">🚧</span> Blockers / Issues</div>
+    <textarea class="blockers-textarea" id="blockers"
+      placeholder="Describe any blockers or issues..." oninput="scheduleSave()"></textarea>
+  </div>
+
+  <!-- WRAP UP -->
+  <div class="section">
+    <div class="section-title"><span class="icon">🌆</span> End-of-Day Wrap-Up</div>
+    <div class="wrapup-grid">
+      <div class="wrapup-item">
+        <label>✅ Tasks Completed</label>
+        <input type="text" id="wrapCompleted" placeholder="e.g. 7 / 10" oninput="scheduleSave()" />
+      </div>
+      <div class="wrapup-item">
+        <label>➡️ Carry Over to Tomorrow</label>
+        <input type="text" id="wrapCarryover" placeholder="Tasks to carry forward..." oninput="scheduleSave()" />
+      </div>
+      <div class="wrapup-item" style="grid-column:1/-1">
+        <label>📝 Notes for Next Day</label>
+        <textarea id="wrapNotes" placeholder="Notes or plans for tomorrow..." oninput="scheduleSave()"></textarea>
+      </div>
+    </div>
+  </div>
+
+  <!-- FOOTER -->
+  <div class="footer">
+    <button class="btn btn-primary"   onclick="saveData()">💾 Save Now</button>
+    <button class="btn btn-success"   onclick="window.print()">🖨️ Print</button>
+    <button class="btn btn-secondary" onclick="exportData()">📤 Export JSON</button>
+    <button class="btn btn-warning"   onclick="switchUser()">🔄 Switch User</button>
+    <button class="btn btn-danger"    onclick="clearAll()">🗑️ Clear All</button>
+  </div>
+
+</div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ══════════════════════════════════════════════════════════════════
+// 🔥 FIREBASE CONFIG — Replace with YOUR values from Firebase Console
+// ══════════════════════════════════════════════════════════════════
+const firebaseConfig = {
+  apiKey: "AIzaSyAlVC7L8GsFMa5sTMuQ3Qstwnlhy3SicvY",
+  authDomain: "daily-task-reminder-108b1.firebaseapp.com",
+  databaseURL: "https://daily-task-reminder-108b1-default-rtdb.firebaseio.com",
+  projectId: "daily-task-reminder-108b1",
+  storageBucket: "daily-task-reminder-108b1.firebasestorage.app",
+  messagingSenderId: "161641739695",
+  appId: "1:161641739695:web:c345017af8eafe14352b5a",
+  measurementId: "G-CBP2SKSWW5"};
+
+// ══════════════════════════════════════════════════════════════════
+// TEAM CONFIG
+// ══════════════════════════════════════════════════════════════════
+const TEAM_MEMBERS = [
+  "Unassigned","David Olmos","Antonio","Trey","Nic",
+  "Tony S","Tony H","Daniel Johnson","Isabella Vittitoe","Orlando"
+];
+
+const AVATAR_COLORS = {
+  "David Olmos":"#0d6efd","Antonio":"#6610f2","Trey":"#198754",
+  "Nic":"#0dcaf0","Tony S":"#fd7e14","Tony H":"#d63384",
+  "Daniel Johnson":"#20c997","Isabella Vittitoe":"#6f42c1",
+  "Orlando":"#e85d04","Unassigned":"#adb5bd"
+};
+
+const RECURRING_DEFAULTS = [
+  "📧 Check emails/messages","🤝 Team standup/meeting",
+  "📅 Review calendar","📊 Update project status",
+  "☕ Morning planning session","📝 End-of-day review"
+];
+
+// ══════════════════════════════════════════════════════════════════
+// STATE
+// ══════════════════════════════════════════════════════════════════
+let currentUser   = "";
+let currentDate   = "";
+let activeFilter  = "all";
+let db            = null;
+let firebaseReady = false;
+let lastSaveTime  = 0;
+let saveTimer     = null;
+let onlineUsers   = {};
+
+// ══════════════════════════════════════════════════════════════════
+// FIREBASE INIT
+// ══════════════════════════════════════════════════════════════════
+function initFirebase() {
+  try {
+    if (FIREBASE_CONFIG.apiKey === "YOUR_API_KEY") {
+      document.getElementById("configNotice").classList.add("show");
+      return false;
+    }
+    firebase.initializeApp(FIREBASE_CONFIG);
+    db = firebase.database();
+    firebaseReady = true;
+    return true;
+  } catch(e) {
+    console.error("Firebase error:", e);
+    document.getElementById("configNotice").classList.add("show");
+    return false;
+  }
+}
+
+// ══════════════════════════════════════════════════════════════════
+// LOGIN / LOGOUT
+// ══════════════════════════════════════════════════════════════════
+function login() {
+  const sel = document.getElementById("userSelect").value;
+  if (!sel) { alert("Please select your name!"); return; }
+  currentUser = sel;
+  document.getElementById("loginOverlay").style.display  = "none";
+  document.getElementById("mainApp").style.display       = "block";
+  document.getElementById("loggedInUser").value          = currentUser;
+  document.getElementById("currentUserBadge").textContent = "👤 " + currentUser;
+  initFirebase();
+  init();
+}
+
+function switchUser() {
+  if (firebaseReady && currentUser)
+    db.ref("presence/" + sanitizeKey(currentUser)).remove();
+  document.getElementById("loginOverlay").style.display = "flex";
+  document.getElementById("mainApp").style.display      = "none";
+  document.getElementById("userSelect").value           = "";
+  currentUser = "";
+}
+
+// ══════════════════════════════════════════════════════════════════
+// INIT
+// ══════════════════════════════════════════════════════════════════
+function init() {
+  currentDate = new Date().toISOString().split("T")[0];
+  document.getElementById("taskDate").valueAsDate = new Date();
+
+  if (firebaseReady) {
+    setupPresence();
+    listenToPresence();
+    listenToData();
+  } else {
+    loadFromLocalStorage();
+  }
+}
+
+// ══════════════════════════════════════════════════════════════════
+// PRESENCE (who's online)
+// ══════════════════════════════════════════════════════════════════
+function sanitizeKey(name) {
+  return name.replace(/[.#$[\]/]/g, "_");
+}
+
+function setupPresence() {
+  const ref = db.ref("presence/" + sanitizeKey(currentUser));
+  ref.set({ name: currentUser, online: true, since: Date.now() });
+  ref.onDisconnect().remove();
+}
+
+function listenToPresence() {
+  db.ref("presence").on("value", snap => {
+    onlineUsers = {};
+    if (snap.val())
+      Object.values(snap.val()).forEach(u => { onlineUsers[u.name] = true; });
+    renderOnlineUsers();
+    updateTeamCards();
+  });
+}
+
+function renderOnlineUsers() {
+  const c = document.getElementById("onlineUsers");
+  c.innerHTML = "";
+  Object.keys(onlineUsers).forEach(name => {
+    const d = document.createElement("div");
+    d.className   = "online-avatar";
+    d.style.background = AVATAR_COLORS[name] || "#adb5bd";
+    d.title       = name + " is online";
+    d.textContent = getInitials(name);
+    c.appendChild(d);
+  });
+  if (Object.keys(onlineUsers).length === 0)
+    c.innerHTML = '<span style="font-size:0.8rem;color:#888">No one else online</span>';
+}
+
+// ══════════════════════════════════════════════════════════════════
+// FIREBASE DATA LISTENER
+// ══════════════════════════════════════════════════════════════════
+function listenToData() {
+  db.ref("tasks/" + currentDate).on("value", snap => {
+    const data = snap.val();
+    const timeSinceOurSave = Date.now() - lastSaveTime;
+
+    // Update last-updated label
+    if (data && data.lastUpdatedBy && data.lastUpdatedAt) {
+      const t = new Date(data.lastUpdatedAt).toLocaleTimeString();
+      document.getElementById("lastUpdated").textContent =
+        "Last updated by " + data.lastUpdatedBy + " at " + t;
+    }
+
+    // Skip re-render if we just saved (prevents re-render loop)
+    if (timeSinceOurSave < 3000) return;
+
+    if (!data) {
+      // No data yet for this date — build empty form
+      if (!document.getElementById("morningTasks").children.length) {
+        for (let i=0;i<3;i++) addTask("morningTasks",    true);
+        for (let i=0;i<3;i++) addTask("additionalTasks", false);
+        buildRecurring();
+        updateStats();
+      }
+      return;
+    }
+
+    renderData(data);
+    if (data.lastUpdatedBy && data.lastUpdatedBy !== currentUser)
+      showToast("🔄 Updated by " + data.lastUpdatedBy + "!");
+  });
+}
+
+function changeDate() {
+  if (firebaseReady) db.ref("tasks/" + currentDate).off();
+  currentDate = document.getElementById("taskDate").value;
+  document.getElementById("morningTasks").innerHTML    = "";
+  document.getElementById("additionalTasks").innerHTML = "";
+  document.getElementById("blockers").value            = "";
+  document.getElementById("wrapCompleted").value       = "";
+  document.getElementById("wrapCarryover").value       = "";
+  document.getElementById("wrapNotes").value           = "";
+  document.getElementById("teamProject").value         = "";
+  buildRecurring();
+  if (firebaseReady) listenToData();
+  else loadFromLocalStorage();
+}
+
+// ══════════════════════════════════════════════════════════════════
+// RENDER DATA
+// ══════════════════════════════════════════════════════════════════
+function renderData(data) {
+  document.getElementById("morningTasks").innerHTML    = "";
+  document.getElementById("additionalTasks").innerHTML = "";
+  if (data.team)     document.getElementById("teamProject").value   = data.team;
+  if (data.blockers) document.getElementById("blockers").value      = data.blockers;
+  if (data.wrapUp) {
+    document.getElementById("wrapCompleted").value = data.wrapUp.completed || "";
+    document.getElementById("wrapCarryover").value = data.wrapUp.carryover || "";
+    document.getElementById("wrapNotes").value     = data.wrapUp.notes     || "";
+  }
+  (data.morning    || []).forEach(r => addTask("morningTasks",    true,  r));
+  (data.additional || []).forEach(r => addTask("additionalTasks", false, r));
+  if (!data.morning?.length)    for (let i=0;i<3;i++) addTask("morningTasks",    true);
+  if (!data.additional?.length) for (let i=0;i<3;i++) addTask("additionalTasks", false);
+  buildRecurring(data.recurring || {});
+  updateStats();
+}
+
+// ══════════════════════════════════════════════════════════════════
+// SAVE (auto-save debounced + manual)
+// ══════════════════════════════════════════════════════════════════
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveData, 1500);
+}
+
+function saveData() {
+  const data = collectData();
+  data.lastUpdatedBy = currentUser;
+  data.lastUpdatedAt = Date.now();
+  lastSaveTime = Date.now();
+
+  if (firebaseReady) {
+    db.ref("tasks/" + currentDate).set(data)
+      .then(() => showToast("💾 Saved & synced!"))
+      .catch(e => { console.error(e); showToast("❌ Save failed. Check connection."); });
+  } else {
+    localStorage.setItem("dailyTask_" + currentDate, JSON.stringify(data));
+    showToast("💾 Saved locally (offline mode)");
+  }
+}
+
+function collectData() {
+  const recurringChecks = {};
+  document.querySelectorAll("#recurringGrid .recurring-item input")
+    .forEach((cb,i) => { recurringChecks[i] = cb.checked; });
+  return {
+    date:       currentDate,
+    team:       document.getElementById("teamProject").value,
+    morning:    collectRows("morningTasks"),
+    additional: collectRows("additionalTasks"),
+    recurring:  recurringChecks,
+    blockers:   document.getElementById("blockers").value,
+    wrapUp: {
+      completed: document.getElementById("wrapCompleted").value,
+      carryover: document.getElementById("wrapCarryover").value,
+      notes:     document.getElementById("wrapNotes").value
+    }
+  };
+}
+
+function collectRows(id) {
+  return [...document.getElementById(id).querySelectorAll(".task-row")].map(row => ({
+    done:     row.classList.contains("completed"),
+    text:     row.querySelector(".task-text")?.value             || "",
+    priority: row.querySelector("select")?.value                 || "high",
+    time:     row.querySelector("input[type='time']")?.value     || "",
+    assignee: row.getAttribute("data-assignee")                  || "Unassigned",
+    notes:    row.querySelector(".task-notes")?.value            || ""
+  }));
+}
+
+function loadFromLocalStorage() {
+  const raw = localStorage.getItem("dailyTask_" + currentDate);
+  if (!raw) {
+    for (let i=0;i<3;i++) addTask("morningTasks",    true);
+    for (let i=0;i<3;i++) addTask("additionalTasks", false);
+    buildRecurring(); updateStats(); return;
+  }
+  renderData(JSON.parse(raw));
+}
+
+// ══════════════════════════════════════════════════════════════════
+// TASK MANAGEMENT
+// ══════════════════════════════════════════════════════════════════
+function buildAssigneeOptions(selected="Unassigned") {
+  return TEAM_MEMBERS.map(m =>
+    `<option value="${m}" ${m===selected?"selected":""}">👤 ${m}</option>`
+  ).join("");
+}
+
+function addTask(containerId, isMorning, data={}) {
+  const container = document.getElementById(containerId);
+  const row = document.createElement("div");
+  row.className = "task-row" + (data.done ? " completed" : "");
+  row.setAttribute("data-assignee", data.assignee || "Unassigned");
+  row.innerHTML = `
+    <input type="checkbox" ${data.done?"checked":""} onchange="toggleTask(this)" />
+    <input type="text" class="task-text"
+           placeholder="${isMorning ? 'Priority task...' : 'Task description...'}"
+           value="${esc(data.text||'')}"
+           oninput="scheduleSave();updateStats()" />
+    <select onchange="updatePriorityStyle(this);scheduleSave();updateStats()">
+      <option value="high"   ${(data.priority||'high')  ==='high'  ?'selected':''}>🔴 High</option>
+      <option value="medium" ${(data.priority||'high')  ==='medium'?'selected':''}>🟡 Medium</option>
+      <option value="low"    ${(data.priority||'high')  ==='low'   ?'selected':''}>🟢 Low</option>
+    </select>
+    <input type="time" value="${data.time||''}" onchange="scheduleSave()" />
+    <select class="assignee-select"
+            onchange="updateAssignee(this);scheduleSave()"
+            style="border-color:${AVATAR_COLORS[data.assignee||'Unassigned']}">
+      ${buildAssigneeOptions(data.assignee||"Unassigned")}
+    </select>
+    <input type="text" class="task-notes" placeholder="Notes..."
+           value="${esc(data.notes||'')}" oninput="scheduleSave()" />
+    <button class="delete-btn" onclick="deleteTask(this)" title="Remove">✕</button>
+  `;
+  container.appendChild(row);
+  updatePriorityStyle(row.querySelector("select"));
+  applyFilter(row);
+  updateStats();
+}
+
+function esc(s) {
+  return String(s).replace(/&/g,"&amp;").replace(/"/g,"&quot;")
+                  .replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+
+function toggleTask(cb) {
+  const row = cb.closest(".task-row");
+  row.classList.toggle("completed", cb.checked);
+  updateStats(); scheduleSave();
+  if (cb.checked) showToast("✅ Task marked complete!");
+}
+
+function deleteTask(btn) {
+  btn.closest(".task-row").remove();
+  updateStats(); scheduleSave();
+}
+
+function updateAssignee(select) {
+  const row = select.closest(".task-row");
+  row.setAttribute("data-assignee", select.value);
+  select.style.borderColor = AVATAR_COLORS[select.value] || "#dee2e6";
+  applyFilter(row); updateStats();
+}
+
+function updatePriorityStyle(select) {
+  select.style.background =
+    select.value==="high" ? "#ffe0e0" : select.value==="medium" ? "#fff3cd" : "#d4edda";
+  select.style.color =
+    select.value==="high" ? "#c0392b" : select.value==="medium" ? "#856404" : "#155724";
+  select.style.fontWeight  = "600";
+  select.style.borderColor =
+    select.value==="high" ? "#f5c6cb" : select.value==="medium" ? "#ffc107" : "#c3e6cb";
+}
+
+// ══════════════════════════════════════════════════════════════════
+// FILTER
+// ══════════════════════════════════════════════════════════════════
+function filterByMember(member) {
+  activeFilter = member;
+  document.querySelectorAll(".filter-chip").forEach(c =>
+    c.classList.toggle("active", c.getAttribute("data-member") === member));
+  document.querySelectorAll(".task-row").forEach(row => applyFilter(row));
+  updateTeamCards();
+}
+
+function applyFilter(row) {
+  if (activeFilter === "all") { row.classList.remove("hidden"); return; }
+  row.classList.toggle("hidden",
+    (row.getAttribute("data-assignee")||"Unassigned") !== activeFilter);
+}
+
+// ══════════════════════════════════════════════════════════════════
+// RECURRING
+// ══════════════════════════════════════════════════════════════════
+function buildRecurring(states={}) {
+  const grid = document.getElementById("recurringGrid");
+  grid.innerHTML = "";
+  RECURRING_DEFAULTS.forEach((label,i) => {
+    const item = document.createElement("div");
+    item.className = "recurring-item" + (states[i] ? " checked" : "");
+    item.innerHTML = `
+      <input type="checkbox" ${states[i]?"checked":""}
+             onchange="this.closest('.recurring-item').classList.toggle('checked',this.checked);
+                       scheduleSave();updateStats()" />
+      <span>${label}</span>`;
+    grid.appendChild(item);
+  });
+}
+
+// ══════════════════════════════════════════════════════════════════
+// TEAM CARDS & STATS
+// ══════════════════════════════════════════════════════════════════
+function getInitials(name) {
+  return name==="Unassigned" ? "–" :
+    name.split(" ").map(n=>n[0]).join("").toUpperCase().slice(0,2);
+}
+
+function updateTeamCards() {
+  const allRows = [...document.querySelectorAll(".task-row")];
+  const c = document.getElementById("teamCards");
+  c.innerHTML = "";
+  TEAM_MEMBERS.filter(m => m !== "Unassigned").forEach(member => {
+    const rows  = allRows.filter(r => r.getAttribute("data-assignee") === member);
+    const total = rows.length;
+    const done  = rows.filter(r => r.classList.contains("completed")).length;
+    const card  = document.createElement("div");
+    card.className = "team-card" + (activeFilter===member ? " active" : "");
+    card.onclick   = () => filterByMember(activeFilter===member ? "all" : member);
+    card.innerHTML = `
+      <div class="avatar" style="background:${AVATAR_COLORS[member]}">
+        ${getInitials(member)}
+        ${onlineUsers[member] ? '<div class="online-indicator"></div>' : ''}
+      </div>
+      <div class="member-name">${member}</div>
+      <div class="member-tasks">${total} task${total!==1?"s":""}</div>
+      <div class="member-done">${done} done</div>`;
+    c.appendChild(card);
+  });
+}
+
+function updateStats() {
+  const rows    = [...document.querySelectorAll(".task-row")];
+  const total   = rows.length;
+  const done    = rows.filter(r => r.classList.contains("completed")).length;
+  const high    = rows.filter(r =>
+    r.querySelector("select")?.value==="high" && !r.classList.contains("completed")).length;
+  const pct     = total ? Math.round((done/total)*100) : 0;
+  document.getElementById("statTotal").textContent    = total;
+  document.getElementById("statDone").textContent     = done;
+  document.getElementById("statHigh").textContent     = high;
+  document.getElementById("statPending").textContent  = total - done;
+  document.getElementById("progressFill").style.width = pct + "%";
+  document.getElementById("progressText").textContent =
+    `${done} of ${total} tasks completed (${pct}%)`;
+  updateTeamCards();
+}
+
+// ══════════════════════════════════════════════════════════════════
+// EXPORT / CLEAR
+// ══════════════════════════════════════════════════════════════════
+function exportData() {
+  const data = collectData();
+  const blob = new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `DailyTasks_${currentDate}.json`;
+  a.click();
+  showToast("📤 Exported!");
+}
+
+function clearAll() {
+  if (!confirm("Clear all tasks for today? This cannot be undone.")) return;
+  document.getElementById("morningTasks").innerHTML    = "";
+  document.getElementById("additionalTasks").innerHTML = "";
+  document.getElementById("blockers").value = "";
+  document.getElementById("wrapCompleted").value = "";
+  document.getElementById("wrapCarryover").value = "";
+  document.getElementById("wrapNotes").value = "";
+  document.getElementById("teamProject").value = "";
+  activeFilter = "all";
+  document.querySelectorAll(".filter-chip").forEach(c =>
+    c.classList.toggle("active", c.getAttribute("data-member")==="all"));
+  for (let i=0;i<3;i++) addTask("morningTasks",    true);
+  for (let i=0;i<3;i++) addTask("additionalTasks", false);
+  buildRecurring();
+  updateStats();
+  saveData();
+  showToast("🗑️ Cleared!");
+}
+
+// ══════════════════════════════════════════════════════════════════
+// TOAST
+// ══════════════════════════════════════════════════════════════════
+function showToast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  setTimeout(() => t.classList.remove("show"), 2500);
+}
+</script>
+</body>
+</html>
